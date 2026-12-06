@@ -15,11 +15,11 @@
  | Altered outlook, more features, and options..
  | Copyright (c) 1991, 1993, 1994,  Finnish University and Research Network,
  | FUNET.
- 
  */
 
 #include "prototypes.h"
 #include "clientutils.h"
+#include "sysexits.h"
 
 #define LINESIZE 256
 
@@ -59,10 +59,10 @@ struct Commands {
 	  { "", 0 }
 	};
 
-extern void process_cmd();
+extern int process_cmd();
 extern void show_help();
 extern int parse_command();
-extern void command();
+extern int command();
 
 
 char LOCAL_NAME   [10];
@@ -79,6 +79,7 @@ char	**vv;
 {
 	char	line[LINESIZE];
 	int	i;
+	int	rc = 0;
 
 	read_configuration();
 
@@ -86,8 +87,9 @@ char	**vv;
 	  while (!feof(stdin) && !ferror(stdin)) {
 	    printf("NJE-CP> ");
 	    if (fgets(line, sizeof line, stdin) == NULL)
-	      exit(0);
-	    process_cmd(line);
+	      break;
+	    if ((i = process_cmd(line)) != 0)
+	      rc = i;		/* Keep prompting, but remember the failure */
 	  }
 	} else {
 	  *line = '\0';
@@ -95,12 +97,12 @@ char	**vv;
 	    strcat(line, vv[i]);
 	    strcat(line, " ");
 	  }
-	  process_cmd(line);
+	  exit(process_cmd(line));
 	}
-	exit(0);
+	exit(rc);
 }
 
-void
+int
 process_cmd(line)
 char	*line;
 {
@@ -109,7 +111,7 @@ char	*line;
 	int	i, NumParams, cmd;
 
 	if ((p = strchr(line, '\n')) != NULL) *p = '\0';
-	if (*line == '\0') return;	/* Null command */
+	if (*line == '\0') return 0;	/* Null command */
 	*param1 = 0;
 	*param2 = 0;
 	*param3 = 0;
@@ -118,142 +120,144 @@ char	*line;
 	switch ((cmd = parse_command(KeyWord))) {
 	  case Help:
 	      show_help();
-	      break;
+	      return 0;
 	  case Exit:
 	      exit(0);	/* Exit program */
 	  case Show:
 	      if (NumParams != 2) {
 		printf("Illegal SHOW command\n");
-		break;
+		return EX_USAGE;
 	      }
 	      if (strncasecmp(param1, "LINE", 4) == 0)
-		command(CMD_SHOW_LINES);
-	      else
-		if (strncasecmp(param1, "QUEUE", 5) == 0)
-		  command(CMD_SHOW_QUEUE);
-		else
-		  printf("Illegal SHOW command\n");
-	      break;
+		return command(CMD_SHOW_LINES);
+	      else if (strncasecmp(param1, "QUEUE", 5) == 0)
+		return command(CMD_SHOW_QUEUE);
+	      else {
+		printf("Illegal SHOW command\n");
+		return EX_USAGE;
+	      }
 	  case Start:
 	      if (NumParams != 3) {
 		printf("Illegal START command\n");
-		break;
+		return EX_USAGE;
 	      }
-	      sscanf(param2, "%d", &i);
+	      if (sscanf(param2, "%d", &i) != 1) {
+		printf("Illegal line number\n");
+		return EX_USAGE;
+	      }
 	      if (strncasecmp(param1, "LINE", 4) == 0)
-		command(CMD_START_LINE, i);
-	      else
+		return command(CMD_START_LINE, i);
+	      else {
 		printf("Illegal START command\n");
-	      break;
+		return EX_USAGE;
+	      }
 	  case Force:
 	  case Stop:
 	      if (NumParams != 3) {
 		printf("Illegal STOP/FORCE command\n");
-		break;
+		return EX_USAGE;
 	      }
 	      if (strncasecmp(param1, "LINE", 4) != 0) {
 		printf("Illegal STOP command\n");
-		break;
+		return EX_USAGE;
 	      }
 	      if (sscanf(param2, "%d", &i) != 1) {
 		printf("Illegal line number\n");
-		break;
+		return EX_USAGE;
 	      }
 	      if (cmd == Force)
-		command(CMD_FORCE_LINE, i);
+		return command(CMD_FORCE_LINE, i);
 	      else
-		command(CMD_STOP_LINE, i);
-	      break;
+		return command(CMD_STOP_LINE, i);
 	  case Gone:
 	  case Ungone:
 	      if (cmd == Gone) {
 		if (NumParams != 3) {
 		  printf("Illegal GONE command\n");
-		  break;
+		  return EX_USAGE;
 		}
 		sprintf(line, "%s %s", param1, param2);
-		command(CMD_GONE_ADD_UCP, 0, line);
+		return command(CMD_GONE_ADD_UCP, 0, line);
 	      } else {
 		if (NumParams != 2) {
 		  printf("Illegal GONE command\n");
-		  break;
+		  return EX_USAGE;
 		}
-		command(CMD_GONE_DEL_UCP, 0, param1);
+		return command(CMD_GONE_DEL_UCP, 0, param1);
 	      }
-	      break;
 	  case Queue:
 	      if (NumParams < 2) {
 		printf("No filename given\n");
-		break;
+		return EX_USAGE;
 	      }
 	      if ((NumParams == 4) &&
-		 (strncasecmp(param2, "SIZE", 4) == 0))
+		     (strncasecmp(param2, "SIZE", 4) == 0))
 		sscanf(param3, "%d", &i);
 	      else
 		i = 0;
-	      command(CMD_QUEUE_FILE, 0, param1, i);
-	      break;
+	      return command(CMD_QUEUE_FILE, 0, param1, i);
 	  case Shut:
 	      if (NumParams == 1)	/* Shutdown normally */
-		command(CMD_SHUTDOWN);
-	      else
-		if (strncasecmp(param1, "ABORT", 5) == 0)
-		  command(CMD_SHUTDOWN_ABRT);
-		else
-		  printf("Illegal SHUT command\n");
-	      break;
+		return command(CMD_SHUTDOWN);
+	      else if (strncasecmp(param1, "ABORT", 5) == 0)
+		return command(CMD_SHUTDOWN_ABRT);
+	      else {
+		printf("Illegal SHUT command\n");
+		return EX_USAGE;
+	      }
 	  case Debug:
 	      if (NumParams != 2 && NumParams != 3) {
 		printf("DEBUG must get a parameter\n");
-		break;
+		return EX_USAGE;
 	      }
 	      if (strncasecmp(param1, "DUMP", 4) == 0)
-		command(CMD_DEBUG_DUMP);
-	      else
-		if (strncasecmp(param1, "RESCAN", 6) == 0)
-		  command(CMD_DEBUG_RESCAN,0,param2,0);
-		else
-		  printf("Illegal DEBUG command\n");
-	      break;
+		return command(CMD_DEBUG_DUMP);
+	      else if (strncasecmp(param1, "RESCAN", 6) == 0)
+		return command(CMD_DEBUG_RESCAN,0,param2,0);
+	      else {
+		printf("Illegal DEBUG command\n");
+		return EX_USAGE;
+	      }
 	  case Rescan:
 	      if (NumParams < 2) {
 		printf("  RESCAN QUEUE, or RESCAN EXITS ?\n");
-		break;
+		return EX_USAGE;
 	      }
 	      if (strcasecmp(param1,"QUEUE")==0) {
 		if (*param2 == 0) *param2 = '+';
-		command(CMD_DEBUG_RESCAN,0,param2,0);
+		return command(CMD_DEBUG_RESCAN,0,param2,0);
 	      } else if (strcasecmp(param1,"EXITS")==0) {
-		command(CMD_EXIT_RESCAN,0,0,0);
+		return command(CMD_EXIT_RESCAN,0,0,0);
 	      } else if (strcasecmp(param1,"ROUTE")==0) {
-		command(CMD_ROUTE_RESCAN,0,0,0);
+		return command(CMD_ROUTE_RESCAN,0,0,0);
 	      } else {
 		printf("  RESCAN EXITS, RESCAN QUEUE, or RESCAN ROUTE ?\n");
+		return EX_USAGE;
 	      }
-	      break;
 	  case Loglevel:
 	      if (NumParams != 2) {
 		printf("No log level given\n");
-		break;
+		return EX_USAGE;
 	      }
-	      sscanf(param1, "%d", &i);
-	      command(CMD_LOGLEVEL, i);
-	      break;
+	      if (sscanf(param1, "%d", &i) != 1) {
+		printf("Illegal log level '%s'\n", param1);
+		return EX_USAGE;
+	      }
+	      return command(CMD_LOGLEVEL, i);
 	  case Route:
 	      if (NumParams != 4) {
 		printf("Illegal format: Try: ROUTE xx TO yy\n");
-		break;
+		return EX_USAGE;
 	      }
 	      if (strncasecmp(param2, "TO", 2) != 0) {
 		printf("Illegal format: Try: ROUTE xx TO yy\n");
-		break;
+		return EX_USAGE;
 	      }
 	      sprintf(TempStr, "%s %s", param1, param3);
-	      command(CMD_CHANGE_ROUTE, 0, TempStr, 0);
-	      break;
+	      return command(CMD_CHANGE_ROUTE, 0, TempStr, 0);
 	  default:
 	      printf("Illegal command '%s'. Type HELP\n", line);
-	      break;
+	      return EX_USAGE;
 	}
 }
 
@@ -288,7 +292,7 @@ show_help()
  | Send the command. The command is in CMD, a numeric value (if needed) is in
  | VALUE, and a string value (if needed) is in STRING.
  */
-void
+int
 command(cmd, value, string, param)
 int	cmd, value, param;
 char	*string;
@@ -335,7 +339,7 @@ char	*string;
 		break;
 	}
 
-	send_cmd_msg(line, size, 0); /* Must be ONLINE! */
+	return send_cmd_msg(line, size, 0); /* Must be ONLINE! */
 }
 
 
@@ -350,7 +354,8 @@ char	*line;
 	  if (commands[i].code == 0) /* End of valid commands */
 	    return 0;		/* Signal error */
 	  if (strncasecmp(commands[i].command, line,
-			  strlen(line)) == 0)
+				  strlen(line)) == 0)
 	    return commands[i].code;
 	}
 }
+

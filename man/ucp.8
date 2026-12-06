@@ -48,6 +48,16 @@ Obscure.  Most return results come with `mesg' facility, and user
 have
 .RB ` mesg (1) " y" '
 to be able to receive those messages.
+.SH EXIT STATUS
+.TP
+0
+Command accepted and sent successfully (or a help/informational command).
+.TP
+64
+Usage error: the command was unparsable or malformed.
+.TP
+73
+The NJE transport module (daemon) is not online.
 .SH NOTE
 To be able to use this facility, you must have write permission to
 the

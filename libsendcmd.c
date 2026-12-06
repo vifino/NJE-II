@@ -144,8 +144,13 @@ const int cmdlen, offlineok;
 
 	  if (connect(Socket, (struct sockaddr *)&SocketName, i) < 0) {
 	    perror("Access not permitted");
+	    close(Socket);
+	    if (offlineok)
+	      return 0;
+	    return EX_CANTCREAT;
 	  } else if (write(Socket, buf, buflen) < 0) {
 	    perror("Can't send command");
+	    close(Socket);
 	    if (offlineok)
 	      return 0;
 	    return EX_CANTCREAT;
